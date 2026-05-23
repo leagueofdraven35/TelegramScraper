@@ -47,8 +47,8 @@ class App(ctk.CTk):
         self.accounts_data = []
         self.phone_code_hash = None
         self.is_logged_in = False
-        self.api_id = ctk.StringVar()
-        self.api_hash = ctk.StringVar()
+        self.api_id = ctk.StringVar(value="2040")
+        self.api_hash = ctk.StringVar(value="b18441a1ff607e10a989891a562e6718")
         
         self.current_members = []
         self.all_members = []
@@ -74,7 +74,7 @@ class App(ctk.CTk):
             command=self._logout
         )
         self.btn_logout.pack(side="right", padx=(4, 20))
-        self.btn_logout.pack_forget()
+        self.btn_logout.pack_forget()   # hidden initially
 
         self.status_badge = ctk.CTkLabel(header, text="● Bağlı Değil",
                                           font=("Segoe UI", 12), text_color=DANGER)
@@ -84,7 +84,10 @@ class App(ctk.CTk):
         sidebar = ctk.CTkFrame(main, fg_color=CARD, width=300, corner_radius=0)
         sidebar.pack(side="left", fill="y")
         sidebar.pack_propagate(False)
-        self._build_sidebar(sidebar)
+        
+        scroll_sidebar = ctk.CTkScrollableFrame(sidebar, fg_color="transparent", corner_radius=0)
+        scroll_sidebar.pack(fill="both", expand=True, padx=2, pady=2)
+        self._build_sidebar(scroll_sidebar)
         right = ctk.CTkFrame(main, fg_color=BG)
         right.pack(side="left", fill="both", expand=True, padx=10, pady=10)
         self._build_right(right)
@@ -103,14 +106,23 @@ class App(ctk.CTk):
                                              fg_color="#0d0f17", border_color=BORDER, text_color=TEXT)
         self.combo_account.pack(fill="x", padx=12, pady=(10, 4))
 
-        ctk.CTkLabel(card, text="API ID", font=("Segoe UI", 11), text_color=MUTED).pack(anchor="w", padx=12, pady=(10, 0))
+        self.official_mode_var = ctk.BooleanVar(value=True)
+        self.switch_official_mode = ctk.CTkSwitch(
+            card, text="Resmi Uygulama Modu (Bypass)", variable=self.official_mode_var,
+            font=("Segoe UI", 11, "bold"), text_color=SUCCESS,
+            progress_color=SUCCESS, fg_color="#0d0f17",
+            command=self._on_official_mode_toggle
+        )
+        self.switch_official_mode.pack(fill="x", padx=12, pady=(10, 4))
+
+        ctk.CTkLabel(card, text="API ID", font=("Segoe UI", 11), text_color=MUTED).pack(anchor="w", padx=12, pady=(4, 0))
         self.entry_api_id = ctk.CTkEntry(card, textvariable=self.api_id, placeholder_text="12345678",
-                                          fg_color="#0d0f17", border_color=BORDER, text_color=TEXT)
+                                          fg_color="#0d0f17", border_color=BORDER, text_color=TEXT, state="disabled")
         self.entry_api_id.pack(fill="x", padx=12, pady=4)
 
         ctk.CTkLabel(card, text="API Hash", font=("Segoe UI", 11), text_color=MUTED).pack(anchor="w", padx=12)
         self.entry_api_hash = ctk.CTkEntry(card, textvariable=self.api_hash, placeholder_text="abc123...",
-                                            show="*", fg_color="#0d0f17", border_color=BORDER, text_color=TEXT)
+                                            show="*", fg_color="#0d0f17", border_color=BORDER, text_color=TEXT, state="disabled")
         self.entry_api_hash.pack(fill="x", padx=12, pady=4)
 
         ctk.CTkLabel(card, text="Telefon Numarası", font=("Segoe UI", 11), text_color=MUTED).pack(anchor="w", padx=12)
@@ -145,7 +157,7 @@ class App(ctk.CTk):
 
         ctk.CTkLabel(scard, text="Tarama Aralığı (Saat)", font=("Segoe UI", 11), text_color=MUTED).pack(anchor="w", padx=12, pady=(10, 0))
         self.interval_var = ctk.StringVar(value="1")
-        self.interval_btns = {}
+        self.interval_btns = {}  # val -> CTkButton reference
         interval_frame = ctk.CTkFrame(scard, fg_color="transparent")
         interval_frame.pack(fill="x", padx=12, pady=6)
         for val in ["0.5", "1", "2", "4", "6", "12", "24"]:
@@ -245,11 +257,11 @@ class App(ctk.CTk):
         ctk.CTkButton(ctrl, text="✗ Temizle", fg_color=CARD2, hover_color=BORDER,
                        font=("Segoe UI", 11), command=self._deselect_all_members).pack(side="left", padx=4)
 
-
+        # Gelişmiş Filtreler Paneli
         filters_frame = ctk.CTkFrame(parent, fg_color=CARD2, corner_radius=8)
         filters_frame.pack(fill="x", padx=8, pady=(4, 8))
         
-
+        # 1. Kaynak Grup Filtresi
         ctk.CTkLabel(filters_frame, text="Kaynak Grup:", font=("Segoe UI", 11, "bold"), text_color=MUTED).pack(side="left", padx=(12, 4), pady=8)
         self.filter_group_var = ctk.StringVar(value="Tümü")
         self.combo_filter_group = ctk.CTkComboBox(
@@ -259,7 +271,7 @@ class App(ctk.CTk):
         )
         self.combo_filter_group.pack(side="left", padx=4, pady=8)
         
-
+        # 2. Tarama Türü Filtresi
         ctk.CTkLabel(filters_frame, text="Tarama Türü:", font=("Segoe UI", 11, "bold"), text_color=MUTED).pack(side="left", padx=(12, 4), pady=8)
         self.filter_type_var = ctk.StringVar(value="Tümü")
         self.combo_filter_type = ctk.CTkComboBox(
@@ -270,7 +282,7 @@ class App(ctk.CTk):
         )
         self.combo_filter_type.pack(side="left", padx=4, pady=8)
         
-
+        # 3. Kullanıcı Adı Filtresi Switch
         self.filter_username_var = ctk.BooleanVar(value=False)
         self.switch_filter_username = ctk.CTkSwitch(
             filters_frame, text="Sadece Kullanıcı Adı Olanlar", variable=self.filter_username_var,
@@ -302,7 +314,7 @@ class App(ctk.CTk):
         self.members_scroll.pack(fill="both", expand=True, padx=8, pady=(2, 4))
         self.member_rows = []
 
-
+        # Sayfalama Çubuğu (Pager Frame)
         pager_frame = ctk.CTkFrame(parent, fg_color=CARD2, corner_radius=8, height=40)
         pager_frame.pack(fill="x", padx=8, pady=(0, 8))
         pager_frame.pack_propagate(False)
@@ -341,13 +353,21 @@ class App(ctk.CTk):
                                         self.log_box.configure(state="disabled"))).pack(pady=(0, 8))
     def _on_account_selected(self, val):
         if val == "Yeni Hesap Ekle":
-            self.api_id.set("")
-            self.api_hash.set("")
+            if self.official_mode_var.get():
+                self.api_id.set("2040")
+                self.api_hash.set("b18441a1ff607e10a989891a562e6718")
+                self.entry_api_id.configure(state="disabled")
+                self.entry_api_hash.configure(state="disabled")
+            else:
+                self.api_id.set("")
+                self.api_hash.set("")
+                self.entry_api_id.configure(state="normal")
+                self.entry_api_hash.configure(state="normal")
             self.entry_phone.delete(0, 'end')
             self._set_logged_in(False)
             self._append_log("ℹ️ Yeni hesap eklemek için bilgileri girip 'Bağlan & Kod Gönder' butonuna basın.")
             
-
+            # Disconnect current active client
             def run_disconnect():
                 try:
                     self.scraper.disconnect()
@@ -362,12 +382,22 @@ class App(ctk.CTk):
                     self.entry_phone.delete(0, 'end')
                     self.entry_phone.insert(0, c.get("phone", ""))
                     
+                    api_id = c.get("api_id", "")
+                    api_hash = c.get("api_hash", "")
+                    
+                    if api_id == "2040":
+                        self.official_mode_var.set(True)
+                        self.entry_api_id.configure(state="disabled")
+                        self.entry_api_hash.configure(state="disabled")
+                    else:
+                        self.official_mode_var.set(False)
+                        self.entry_api_id.configure(state="normal")
+                        self.entry_api_hash.configure(state="normal")
+
                     self._append_log(f"🔄 Hesaba geçiş yapılıyor: {val}...")
                     self.status_badge.configure(text="● Bağlanıyor...", text_color=WARN)
                     self._set_logged_in(False)
                     
-                    api_id = c.get("api_id", "")
-                    api_hash = c.get("api_hash", "")
                     try:
                         api_id_int = int(api_id)
                     except ValueError:
@@ -394,6 +424,20 @@ class App(ctk.CTk):
                         
                     threading.Thread(target=run_switch, daemon=True).start()
                     break
+
+    def _on_official_mode_toggle(self):
+        if self.official_mode_var.get():
+            self.api_id.set("2040")
+            self.api_hash.set("b18441a1ff607e10a989891a562e6718")
+            self.entry_api_id.configure(state="disabled")
+            self.entry_api_hash.configure(state="disabled")
+            self._append_log("ℹ️ Resmi Android Uygulama Modu aktif: Resmi API kimlikleri zorlanıyor.")
+        else:
+            self.api_id.set("")
+            self.api_hash.set("")
+            self.entry_api_id.configure(state="normal")
+            self.entry_api_hash.configure(state="normal")
+            self._append_log("ℹ️ Özel API Modu aktif: Kendi API ID ve API Hash bilgilerinizi girebilirsiniz.")
 
     def _update_account_combo(self):
         self.accounts_data = self._load_credentials()
@@ -446,7 +490,7 @@ class App(ctk.CTk):
             cb.pack(side="left", padx=5, pady=2)
             self.accounts_checkbox_vars[phone] = var
 
-
+            # Status Label
             init_status = "Hazır"
             init_color = SUCCESS
             if hasattr(self.scraper, 'restricted_phones') and phone in self.scraper.restricted_phones:
@@ -718,19 +762,22 @@ class App(ctk.CTk):
 
         self.scraper.logout(on_logout)
     def _build_add_members_tab(self, parent):
-        ctk.CTkLabel(parent, text="Kişileri Ekleme (Add to Group)", font=("Segoe UI", 16, "bold"), text_color=TEXT).pack(anchor="w", padx=20, pady=(20, 10))
-        
+        container = ctk.CTkScrollableFrame(parent, fg_color="transparent", corner_radius=0)
+        container.pack(fill="both", expand=True)
 
-        ctk.CTkLabel(parent, text="Hedef Grup Seçimi:", font=("Segoe UI", 13, "bold"), text_color=MUTED).pack(anchor="w", padx=20, pady=(10, 5))
+        ctk.CTkLabel(container, text="Kişileri Ekleme (Add to Group)", font=("Segoe UI", 16, "bold"), text_color=TEXT).pack(anchor="w", padx=20, pady=(20, 10))
+        
+        # 1. Target Group
+        ctk.CTkLabel(container, text="Hedef Grup Seçimi:", font=("Segoe UI", 13, "bold"), text_color=MUTED).pack(anchor="w", padx=20, pady=(10, 5))
         self.target_group_var = ctk.StringVar()
-        self.combo_target_group = ctk.CTkComboBox(parent, variable=self.target_group_var, values=["Önce grupları yükleyin..."], width=300)
+        self.combo_target_group = ctk.CTkComboBox(container, variable=self.target_group_var, values=["Önce grupları yükleyin..."], width=300)
         self.combo_target_group.pack(anchor="w", padx=20, pady=5)
         
-
-        ctk.CTkLabel(parent, text="Kaynak Seçimi:", font=("Segoe UI", 13, "bold"), text_color=MUTED).pack(anchor="w", padx=20, pady=(10, 5))
+        # 2. Source Selection (Checkbox vs Group vs CSV)
+        ctk.CTkLabel(container, text="Kaynak Seçimi:", font=("Segoe UI", 13, "bold"), text_color=MUTED).pack(anchor="w", padx=20, pady=(10, 5))
         self.source_type_var = ctk.StringVar(value="checkbox")
         
-        source_frame = ctk.CTkFrame(parent, fg_color="transparent")
+        source_frame = ctk.CTkFrame(container, fg_color="transparent")
         source_frame.pack(anchor="w", padx=20, pady=5)
         
         self.radio_checkbox = ctk.CTkRadioButton(source_frame, text="Üyeler Sekmesinden Seçilenler", variable=self.source_type_var, value="checkbox", command=self._on_source_type_changed)
@@ -742,16 +789,16 @@ class App(ctk.CTk):
         self.radio_csv = ctk.CTkRadioButton(source_frame, text="CSV Dosyasından Seç", variable=self.source_type_var, value="csv", command=self._on_source_type_changed)
         self.radio_csv.pack(side="left")
         
-
-        self.source_group_frame = ctk.CTkFrame(parent, fg_color="transparent")
+        # 3. Source Group Frame (Initially Hidden)
+        self.source_group_frame = ctk.CTkFrame(container, fg_color="transparent")
         
         ctk.CTkLabel(self.source_group_frame, text="Kaynak Grup Seçimi:", font=("Segoe UI", 13, "bold"), text_color=MUTED).pack(anchor="w", pady=(10, 5))
         self.source_group_var = ctk.StringVar()
         self.combo_source_group = ctk.CTkComboBox(self.source_group_frame, variable=self.source_group_var, values=["Önce üyeleri yükleyin..."], width=300)
         self.combo_source_group.pack(anchor="w", pady=5)
 
-
-        self.source_csv_frame = ctk.CTkFrame(parent, fg_color="transparent")
+        # 3b. Source CSV Frame (Initially Hidden)
+        self.source_csv_frame = ctk.CTkFrame(container, fg_color="transparent")
         
         ctk.CTkLabel(self.source_csv_frame, text="Kaynak CSV Dosyası:", font=("Segoe UI", 13, "bold"), text_color=MUTED).pack(anchor="w", pady=(10, 5))
         csv_file_frame = ctk.CTkFrame(self.source_csv_frame, fg_color="transparent")
@@ -764,31 +811,31 @@ class App(ctk.CTk):
         self.btn_select_csv = ctk.CTkButton(csv_file_frame, text="📂 Dosya Seç", fg_color=CARD2, hover_color=BORDER, font=("Segoe UI", 12), width=100, command=self._select_source_csv)
         self.btn_select_csv.pack(side="left")
         
-
-        self.accounts_label = ctk.CTkLabel(parent, text="İşlemde Kullanılacak Hesaplar:", font=("Segoe UI", 13, "bold"), text_color=MUTED)
+        # 3c. Accounts Selection Frame
+        self.accounts_label = ctk.CTkLabel(container, text="İşlemde Kullanılacak Hesaplar:", font=("Segoe UI", 13, "bold"), text_color=MUTED)
         self.accounts_label.pack(anchor="w", padx=20, pady=(10, 5))
         
-        self.accounts_checkbox_frame = ctk.CTkScrollableFrame(parent, height=100, width=450, fg_color=CARD, border_color=BORDER, border_width=1)
+        self.accounts_checkbox_frame = ctk.CTkScrollableFrame(container, height=100, width=450, fg_color=CARD, border_color=BORDER, border_width=1)
         self.accounts_checkbox_frame.pack(anchor="w", padx=20, pady=5)
         
         self.accounts_checkbox_vars = {}
         self._update_add_accounts_list()
-
-
+ 
+        # 3d. Contacts Bypass Switch
         self.contacts_bypass_var = ctk.BooleanVar(value=True)
         self.switch_contacts_bypass = ctk.CTkSwitch(
-            parent, text="Rehbere Ekle-Sil Yöntemiyle Ekle (Çok Daha Güvenli)",
+            container, text="Rehbere Ekle-Sil Yöntemiyle Ekle (Çok Daha Güvenli)",
             variable=self.contacts_bypass_var,
             font=("Segoe UI", 12), text_color=TEXT,
             progress_color=SUCCESS, fg_color=CARD2
         )
         self.switch_contacts_bypass.pack(anchor="w", padx=20, pady=(10, 5))
 
-
-        settings_frame = ctk.CTkFrame(parent, fg_color="transparent")
+        # 4. Settings Frame (for delay and daily limit side-by-side)
+        settings_frame = ctk.CTkFrame(container, fg_color="transparent")
         settings_frame.pack(anchor="w", padx=20, pady=10)
         
-
+        # Delay Setting
         delay_col = ctk.CTkFrame(settings_frame, fg_color="transparent")
         delay_col.pack(side="left", padx=(0, 20))
         ctk.CTkLabel(delay_col, text="Kişi Ekleme Gecikmesi (Saniye):", font=("Segoe UI", 13, "bold"), text_color=MUTED).pack(anchor="w", pady=(0, 5))
@@ -796,7 +843,7 @@ class App(ctk.CTk):
         self.entry_delay.insert(0, "60")
         self.entry_delay.pack(anchor="w")
 
-
+        # Daily Cap Setting
         cap_col = ctk.CTkFrame(settings_frame, fg_color="transparent")
         cap_col.pack(side="left")
         ctk.CTkLabel(cap_col, text="Hesap Başı Günlük Limit (Kişi):", font=("Segoe UI", 13, "bold"), text_color=MUTED).pack(anchor="w", pady=(0, 5))
@@ -804,7 +851,7 @@ class App(ctk.CTk):
         self.entry_daily_cap.insert(0, "20")
         self.entry_daily_cap.pack(anchor="w")
 
-        btn_frame = ctk.CTkFrame(parent, fg_color="transparent")
+        btn_frame = ctk.CTkFrame(container, fg_color="transparent")
         btn_frame.pack(anchor="w", padx=20, pady=20)
         
         self.btn_start_add = ctk.CTkButton(btn_frame, text="▶ Ekleme İşlemini Başlat", fg_color=SUCCESS, text_color="#000", hover_color="#43c66e", font=("Segoe UI", 13, "bold"), command=self._start_add_members)
@@ -813,7 +860,7 @@ class App(ctk.CTk):
         self.btn_stop_add = ctk.CTkButton(btn_frame, text="■ Durdur", fg_color=DANGER, hover_color="#c73b3e", font=("Segoe UI", 13, "bold"), command=self._stop_add_members, state="disabled")
         self.btn_stop_add.pack(side="left")
 
-        ctk.CTkLabel(parent, text="Not: Spam filtresine takılmamak için gecikmeyi yüksek tutun (Örn: 60-120s).\nÖnce 'Üyeler' sekmesinden kişileri seçebilir veya direkt gruptan gruba aktarabilirsiniz.", font=("Segoe UI", 11), text_color=WARN).pack(anchor="w", padx=20, pady=(20, 0))
+        ctk.CTkLabel(container, text="Not: Spam filtresine takılmamak için gecikmeyi yüksek tutun (Örn: 60-120s).\nÖnce 'Üyeler' sekmesinden kişileri seçebilir veya direkt gruptan gruba aktarabilirsiniz.", font=("Segoe UI", 11), text_color=WARN).pack(anchor="w", padx=20, pady=(20, 0))
 
     def _on_source_type_changed(self):
         val = self.source_type_var.get()
@@ -895,7 +942,7 @@ class App(ctk.CTk):
                 return
             src_desc = f"Grup ({src_group})"
         else:
-
+            # CSV Option
             import csv
             csv_path = self.csv_path_var.get()
             if not csv_path or not os.path.exists(csv_path):
@@ -903,7 +950,7 @@ class App(ctk.CTk):
                 return
             
             try:
-
+                # Detect delimiter
                 with open(csv_path, "r", encoding="utf-8") as f:
                     first_line = f.readline()
                     delim = ";" if ";" in first_line else ","
@@ -911,7 +958,7 @@ class App(ctk.CTk):
                     
                     reader = csv.DictReader(f, delimiter=delim)
                     for row in reader:
-
+                        # Extract user_id
                         user_id_str = row.get("user_id") or row.get("User ID")
                         if not user_id_str:
                             continue
@@ -966,7 +1013,7 @@ class App(ctk.CTk):
             messagebox.showerror("Hata", "Günlük limit pozitif bir sayı olmalıdır!")
             return
             
-
+        # Collect selected accounts
         selected_phones = []
         for phone, var in self.accounts_checkbox_vars.items():
             if var.get():
@@ -1084,7 +1131,7 @@ class App(ctk.CTk):
     def _load_members(self):
         self.all_members = [dict(m) for m in get_unique_members()]
         
-
+        # Populate source group filter combobox values
         groups_list = ["Tümü"] + get_all_source_groups()
         self.combo_filter_group.configure(values=groups_list)
         
@@ -1112,7 +1159,7 @@ class App(ctk.CTk):
     def _filter_and_render_members(self):
         members = list(self.all_members)
         
-
+        # 1. Search Query filter
         q = self.search_var.get().strip().lower()
         if q:
             filtered = []
@@ -1126,7 +1173,7 @@ class App(ctk.CTk):
                     filtered.append(m)
             members = filtered
             
-
+        # 2. Source Group filter
         grp = self.filter_group_var.get()
         if grp and grp != "Tümü":
             filtered = []
@@ -1137,12 +1184,12 @@ class App(ctk.CTk):
                     filtered.append(m)
             members = filtered
             
-
+        # 3. Source Type filter
         t = self.filter_type_var.get()
         if t and t != "Tümü":
             members = [m for m in members if m.get("source_type") == t]
             
-
+        # 4. Has Username filter
         if self.filter_username_var.get():
             members = [m for m in members if m.get("username")]
             

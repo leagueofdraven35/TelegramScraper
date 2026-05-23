@@ -26,6 +26,38 @@ async def _safe_sleep(scraper, seconds, reason=""):
     await asyncio.sleep(seconds)
 
 
+def _get_client_params(phone):
+    import random
+    if phone:
+        clean_phone = "".join(c for c in str(phone) if c.isdigit())
+        try:
+            seed_val = int(clean_phone)
+        except ValueError:
+            seed_val = hash(str(phone))
+        r = random.Random(seed_val)
+    else:
+        r = random.Random()
+
+    devices = [
+        ("Samsung SM-S918B", "Android 13", "Telegram 10.3.2"),
+        ("Samsung SM-G998B", "Android 13", "Telegram 10.3.0"),
+        ("Xiaomi M2102J20SG", "Android 12", "Telegram 10.2.9"),
+        ("Redmi Note 12 Pro", "Android 13", "Telegram 10.3.2"),
+        ("Xiaomi 13 Pro", "Android 13", "Telegram 10.3.1"),
+        ("Google Pixel 7 Pro", "Android 13", "Telegram 10.3.2"),
+        ("POCO F5", "Android 13", "Telegram 10.3.0"),
+        ("OnePlus 11", "Android 13", "Telegram 10.3.2")
+    ]
+    device, os_ver, app_ver = r.choice(devices)
+    return {
+        "device_model": device,
+        "system_version": os_ver,
+        "app_version": app_ver,
+        "lang_code": "tr",
+        "system_lang_code": "tr-TR"
+    }
+
+
 class TelegramScraper:
     def __init__(self, api_id, api_hash, session_name="tgscraper"):
         self.api_id = api_id
@@ -45,6 +77,46 @@ class TelegramScraper:
         self.on_session_status = None
         self.is_adding_members = False
         self.restricted_phones = set()
+
+    async def _warm_up_client(self, client, phone, target_id=None):
+        import random
+        self._log(f"⚙️ [{phone}] Hesap ısındırma ve simülasyon başlatılıyor...")
+        try:
+            # 1. Profil bilgisi çekme simülasyonu
+            me = await client.get_me()
+            name = f"{me.first_name or ''} {me.last_name or ''}".strip()
+            self._log(f"👤 [{phone}] Hesap sahibi: {name}")
+            
+            # 2. Sohbet listesi çekme simülasyonu (Hafif ve güvenli)
+            self._log(f"💬 [{phone}] Sohbet listesi yükleniyor...")
+            try:
+                dialogs = await client.get_dialogs(limit=3)
+                self._log(f"✅ [{phone}] {len(dialogs)} sohbet başarıyla yüklendi.")
+            except Exception as d_err:
+                self._log(f"⚠️ [{phone}] Sohbet listesi yüklenirken hata (atlanıyor): {d_err}")
+            
+            # 3. Kısa açılış beklemesi
+            delay = random.uniform(2.0, 4.0)
+            self._log(f"⏳ [{phone}] Uygulama açılış simülasyonu: {delay:.1f}s bekleniyor...")
+            await asyncio.sleep(delay)
+            
+            # 4. Hedef grup içeriğini okuma simülasyonu
+            if target_id:
+                self._log(f"🔍 [{phone}] Hedef gruptaki son mesajlar okunuyor...")
+                try:
+                    entity = await client.get_entity(target_id)
+                    messages = await client.get_messages(entity, limit=2)
+                    self._log(f"👁️ [{phone}] Hedef gruptan {len(messages)} mesaj okundu.")
+                    
+                    # Okuma sonrası bekleme
+                    read_delay = random.uniform(1.5, 3.5)
+                    await asyncio.sleep(read_delay)
+                except Exception as ge_err:
+                    self._log(f"⚠️ [{phone}] Hedef grup okuma simülasyonu başarısız: {ge_err}")
+                    
+            self._log(f"✨ [{phone}] Hesap başarıyla ısındırıldı ve hazır duruma getirildi.")
+        except Exception as e:
+            self._log(f"⚠️ [{phone}] Isındırma işlemi sırasında beklenmeyen durum: {e}")
 
     def _log(self, msg):
         if self.on_log:
@@ -74,7 +146,8 @@ class TelegramScraper:
         self._log("[1/3] Session dosyası hazırlanıyor...")
         session_path = self._get_session_path()
         self._log(f"[2/3] TelegramClient oluşturuluyor (API ID: {api_id})")
-        self.client = TelegramClient(session_path, api_id, api_hash)
+        params = _get_client_params(self.session_name)
+        self.client = TelegramClient(session_path, api_id, api_hash, **params)
         self._log("[3/3] Telegram sunucusuna bağlanılıyor...")
         try:
             await asyncio.wait_for(self.client.connect(), timeout=30)
@@ -107,7 +180,8 @@ class TelegramScraper:
         if not os.path.exists(session_file):
             self._log("ℹ️ Kayıtlı oturum bulunamadı.")
             return False, "no_session"
-        self.client = TelegramClient(session_path, api_id, api_hash)
+        params = _get_client_params(self.session_name)
+        self.client = TelegramClient(session_path, api_id, api_hash, **params)
         try:
             await asyncio.wait_for(self.client.connect(), timeout=30)
         except asyncio.TimeoutError:
@@ -455,7 +529,7 @@ class TelegramScraper:
         target_id = target_id or getattr(target_entity, 'id', None)
         target_name = target_name or getattr(target_entity, 'title', 'Bilinmeyen Grup')
         
-
+        # --- Multi-Account Initialization & Loading ---
         self._log("👥 Aktif hesaplar kontrol ediliyor...")
         cfg_path = os.path.join(os.path.dirname(__file__), ".tg_config.json")
         accounts_data = []
@@ -470,13 +544,13 @@ class TelegramScraper:
             except Exception as e:
                 self._log(f"⚠️ Oturum dosyası (.tg_config.json) okunamadı: {e}")
 
-
+        # List of secondary clients that we open in this method
         secondary_clients = []
-
+        # List of worker dictionaries: {"client": TelegramClient, "phone": str, "target_entity": resolved_entity}
         active_workers = []
 
         try:
-
+            # First, check primary client (if connected)
             primary_phone = self.session_name
             if selected_phones is None or primary_phone in selected_phones:
                 if primary_phone in self.restricted_phones:
@@ -495,7 +569,7 @@ class TelegramScraper:
             else:
                 self._log(f"ℹ️ Birincil hesap ({primary_phone}) kullanıcı tarafından seçilmediği için atlandı.")
 
-
+            # Connect other accounts from configuration
             for acc in accounts_data:
                 phone = acc.get("phone")
                 if not phone or phone == primary_phone:
@@ -516,18 +590,22 @@ class TelegramScraper:
                     self.on_session_status(phone, "connecting")
                 try:
                     session_path = os.path.join(os.path.dirname(__file__), phone)
-                    w_client = TelegramClient(session_path, int(acc["api_id"]), acc["api_hash"])
+                    params = _get_client_params(phone)
+                    w_client = TelegramClient(session_path, int(acc["api_id"]), acc["api_hash"], **params)
                     await asyncio.wait_for(w_client.connect(), timeout=15)
                     if await w_client.is_user_authorized():
                         secondary_clients.append(w_client)
                         
-
+                        # Yardımcı hesabı ısındır
+                        await self._warm_up_client(w_client, phone, target_id)
+                        
+                        # Resolve target entity for this secondary account
                         self._log(f"🔍 {phone} için hedef grup ({target_name}) aranıyor...")
                         w_target_entity = None
                         try:
                             w_target_entity = await w_client.get_entity(target_id)
                         except Exception:
-
+                            # Direct get_entity failed, let's search in dialogs
                             try:
                                 async for d in w_client.iter_dialogs():
                                     if d.id == target_id or str(d.id).replace("-100", "") == str(target_id).replace("-100", ""):
@@ -566,7 +644,8 @@ class TelegramScraper:
 
             self._log(f"👥 Toplam {len(active_workers)} aktif hesap ile paralel işlem yürütülecek.")
 
-
+            # --- Target Group Membership Verification ---
+            # Try to fetch current members of the target group
             target_members = set()
             fetched_success = False
             for w in active_workers:
@@ -577,7 +656,7 @@ class TelegramScraper:
                             target_members.add(participant.id)
                     fetched_success = True
                     self._log(f"✅ Hedef grubun {len(target_members)} mevcut üyesi başarıyla tespit edildi.")
-                    break
+                    break # successfully fetched, no need to ask other clients
                 except (ChatAdminRequiredError, ChannelPrivateError):
                     self._log(f"⚠️ {w['phone']} hesabı ile üye listesi gizli olduğu için taranamadı.")
                 except Exception as e:
@@ -586,10 +665,10 @@ class TelegramScraper:
             if not fetched_success:
                 self._log("⚠️ Hedef grubun üye listesi hiçbir hesaptan çekilemedi (gizli veya yetki yetersiz). Mevcut üye kontrolü atlanıyor (yalnızca DB kontrolü yapılacak).")
 
-
+            # DB Check
             already_added = get_added_member_ids(target_id) if target_id else set()
             
-
+            # Filter users
             filtered_users = []
             skipped_db_count = 0
             skipped_already_in_group = 0
@@ -603,13 +682,13 @@ class TelegramScraper:
                 if not uid:
                     continue
                 
-
+                # Check if already in target group (retrieved from live telegram check)
                 if uid in target_members:
                     skipped_already_in_group += 1
-
+                    # Save to db as already_in_group so we don't scan it next time
                     if target_id:
                         add_added_member(uid, target_id, target_name, status="already_in_group")
-
+                # Check if already attempted/added according to database
                 elif uid in already_added:
                     skipped_db_count += 1
                 else:
@@ -629,20 +708,20 @@ class TelegramScraper:
 
             self._log(f"➕ Ekleme işlemi başladı. Toplam Eklenecek Kişi: {total}, Gecikme: {delay_seconds}s")
 
-
+            # Shared progress variables
             progress_lock = asyncio.Lock()
             global_added = 0
             global_failed = 0
-            global_index = 0
+            global_index = 0 # tracks index in the user list
 
-
+            # Worker function
             async def worker_loop(worker_info):
                 nonlocal global_added, global_failed, global_index
                 client = worker_info["client"]
                 phone = worker_info["phone"]
                 w_target_entity = worker_info["target_entity"]
 
-
+                # Each worker processes user list index where index % len(active_workers) == worker's position
                 worker_idx = active_workers.index(worker_info)
                 worker_users = [users[i] for i in range(len(users)) if i % len(active_workers) == worker_idx]
                 w_total = len(worker_users)
@@ -683,14 +762,14 @@ class TelegramScraper:
 
                     self._log(f"[{phone}] [{current_step}/{total}] {name_str} eklenmeye çalışılıyor...")
 
-
+                    # Retry loop for FloodWait
                     added_successfully = False
                     user_failed = False
                     
                     while not added_successfully and not user_failed and self.is_adding_members:
                         contact_added = False
                         try:
-
+                            # 1. Resolve user entity
                             user_entity = None
                             if username:
                                 try:
@@ -713,7 +792,33 @@ class TelegramScraper:
                                 user_failed = True
                                 break
 
+                            # --- 1. Target Group Details Fetching Sim ---
+                            from telethon.tl.types import Channel, Chat
+                            from telethon.tl.functions.channels import GetFullChannelRequest
+                            from telethon.tl.functions.messages import GetFullChatRequest
+                            try:
+                                if isinstance(w_target_entity, Channel):
+                                    await client(GetFullChannelRequest(channel=w_target_entity))
+                                elif isinstance(w_target_entity, Chat):
+                                    await client(GetFullChatRequest(chat_id=w_target_entity.id))
+                                await asyncio.sleep(random.uniform(0.5, 1.2))
+                            except Exception as ge:
+                                pass
 
+                            # --- 2. Search & View Profile Sim ---
+                            from telethon.tl.functions.users import GetFullUserRequest
+                            from telethon.tl.functions.contacts import ResolveUsernameRequest
+                            try:
+                                if username:
+                                    await client(ResolveUsernameRequest(username=username))
+                                    await asyncio.sleep(random.uniform(0.6, 1.5))
+                                
+                                await client(GetFullUserRequest(id=user_entity))
+                                await asyncio.sleep(random.uniform(1.2, 2.6))
+                            except Exception as ue:
+                                pass
+
+                            # Add to contacts if bypass is enabled
                             if use_contacts_bypass:
                                 from telethon.tl.functions.contacts import AddContactRequest
                                 try:
@@ -728,18 +833,18 @@ class TelegramScraper:
                                         first_name=fake_first,
                                         last_name=fake_last,
                                         phone="",
-                                        add_phone_privacy_exception=True
+                                        add_phone_privacy_exception=False
                                     ))
                                     contact_added = True
                                     
-
+                                    # Simulation delay 1: Profil loading simulation
                                     sim_delay_1 = random.uniform(4.0, 7.0)
                                     self._log(f"⏳ [{phone}] Profil simülasyon gecikmesi: {sim_delay_1:.1f} saniye...")
                                     await asyncio.sleep(sim_delay_1)
                                 except Exception as ce:
                                     self._log(f"⚠️ [{phone}] Rehbere ekleme başarısız (doğrudan denenecek): {ce}")
 
-
+                            # 2. Invite user to target group
                             await client(InviteToChannelRequest(
                                 channel=w_target_entity,
                                 users=[user_entity]
@@ -747,7 +852,7 @@ class TelegramScraper:
 
                             self._log(f"✅ [{phone}] Başarıyla eklendi: {name_str}")
                             
-
+                            # Simulation delay 2: Action approval simulation
                             if use_contacts_bypass and contact_added:
                                 import random
                                 sim_delay_2 = random.uniform(3.0, 5.0)
@@ -827,7 +932,7 @@ class TelegramScraper:
                                 add_added_member(user_id, target_id, target_name, status=f"error: {str(e)[:50]}")
                             user_failed = True
                         finally:
-
+                            # Delete contact from address book if added
                             if use_contacts_bypass and contact_added:
                                 from telethon.tl.functions.contacts import DeleteContactsRequest
                                 try:
@@ -837,14 +942,14 @@ class TelegramScraper:
                                 except Exception as de:
                                     self._log(f"⚠️ [{phone}] Rehberden silme başarısız: {de}")
 
-
+                    # Sleep if this is not the last user for this worker and worker successfully finished this task
                     if local_i < w_total - 1 and self.is_adding_members and not worker_retired:
                         import random
                         actual_delay = random.uniform(delay_seconds * 0.8, delay_seconds * 1.5)
                         
-
+                        # Batch cooldown: Every 7 successful adds, sleep for 3-5 minutes
                         if local_success_count > 0 and local_success_count % 7 == 0:
-                            cooldown_time = random.uniform(180, 300)
+                            cooldown_time = random.uniform(180, 300) # 3 to 5 minutes
                             self._log(f"⏳ [{phone}] Toplu dinlenme molası başladı: {int(cooldown_time)} saniye bekleniyor...")
                             slept = 0
                             while slept < cooldown_time and self.is_adding_members:
@@ -861,13 +966,13 @@ class TelegramScraper:
                     else:
                         self.on_session_status(phone, "ready")
 
-
+            # Run all worker loops concurrently
             await asyncio.gather(*(worker_loop(w) for w in active_workers))
 
             self._log(f"🏁 Üye ekleme tamamlandı. Toplam Eklenen: {global_added}, Başarısız/Atlanan: {global_failed}")
 
         finally:
-
+            # Clean up all secondary clients
             for w_client in secondary_clients:
                 try:
                     self._log("🔌 Yardımcı hesap bağlantısı kapatılıyor...")

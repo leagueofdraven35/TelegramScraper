@@ -238,6 +238,8 @@ class TelegramScraper:
                     await self.client.sign_in(password=password)
                 else:
                     raise Exception("2FA_REQUIRED")
+            else:
+                raise e
         return await self.client.get_me()
 
     def sign_in(self, phone, code, phone_code_hash, password, callback):
@@ -801,7 +803,7 @@ class TelegramScraper:
                                     await client(GetFullChannelRequest(channel=w_target_entity))
                                 elif isinstance(w_target_entity, Chat):
                                     await client(GetFullChatRequest(chat_id=w_target_entity.id))
-                                await asyncio.sleep(random.uniform(0.5, 1.2))
+                                await asyncio.sleep(random.uniform(1.0, 3.0))
                             except Exception as ge:
                                 pass
 
@@ -811,10 +813,10 @@ class TelegramScraper:
                             try:
                                 if username:
                                     await client(ResolveUsernameRequest(username=username))
-                                    await asyncio.sleep(random.uniform(0.6, 1.5))
+                                    await asyncio.sleep(random.uniform(1.5, 4.0))
                                 
                                 await client(GetFullUserRequest(id=user_entity))
-                                await asyncio.sleep(random.uniform(1.2, 2.6))
+                                await asyncio.sleep(random.uniform(2.5, 6.0))
                             except Exception as ue:
                                 pass
 
@@ -838,7 +840,7 @@ class TelegramScraper:
                                     contact_added = True
                                     
                                     # Simulation delay 1: Profil loading simulation
-                                    sim_delay_1 = random.uniform(4.0, 7.0)
+                                    sim_delay_1 = random.uniform(5.0, 10.0)
                                     self._log(f"⏳ [{phone}] Profil simülasyon gecikmesi: {sim_delay_1:.1f} saniye...")
                                     await asyncio.sleep(sim_delay_1)
                                 except Exception as ce:
@@ -855,7 +857,7 @@ class TelegramScraper:
                             # Simulation delay 2: Action approval simulation
                             if use_contacts_bypass and contact_added:
                                 import random
-                                sim_delay_2 = random.uniform(3.0, 5.0)
+                                sim_delay_2 = random.uniform(4.0, 9.0)
                                 self._log(f"⏳ [{phone}] Onay simülasyon gecikmesi: {sim_delay_2:.1f} saniye...")
                                 await asyncio.sleep(sim_delay_2)
 
@@ -936,7 +938,7 @@ class TelegramScraper:
                             if use_contacts_bypass and contact_added:
                                 from telethon.tl.functions.contacts import DeleteContactsRequest
                                 try:
-                                    await asyncio.sleep(random.uniform(1.0, 3.0))
+                                    await asyncio.sleep(random.uniform(2.0, 6.0))
                                     self._log(f"👤 [{phone}] {name_str} rehberden siliniyor...")
                                     await client(DeleteContactsRequest(id=[user_entity]))
                                 except Exception as de:
@@ -945,12 +947,13 @@ class TelegramScraper:
                     # Sleep if this is not the last user for this worker and worker successfully finished this task
                     if local_i < w_total - 1 and self.is_adding_members and not worker_retired:
                         import random
-                        actual_delay = random.uniform(delay_seconds * 0.8, delay_seconds * 1.5)
+                        actual_delay = random.uniform(delay_seconds * 0.7, delay_seconds * 1.6)
                         
-                        # Batch cooldown: Every 7 successful adds, sleep for 3-5 minutes
-                        if local_success_count > 0 and local_success_count % 7 == 0:
-                            cooldown_time = random.uniform(180, 300) # 3 to 5 minutes
-                            self._log(f"⏳ [{phone}] Toplu dinlenme molası başladı: {int(cooldown_time)} saniye bekleniyor...")
+                        # Batch cooldown: Every random 5 to 9 successful adds, sleep for 2-6 minutes
+                        cooldown_batch = random.randint(5, 9)
+                        if local_success_count > 0 and local_success_count % cooldown_batch == 0:
+                            cooldown_time = random.uniform(120, 360) # 2 to 6 minutes
+                            self._log(f"⏳ [{phone}] Toplu dinlenme molası başladı ({cooldown_batch} kişide bir): {int(cooldown_time)} saniye bekleniyor...")
                             slept = 0
                             while slept < cooldown_time and self.is_adding_members:
                                 await asyncio.sleep(1)
